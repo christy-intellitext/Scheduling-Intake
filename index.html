@@ -273,7 +273,7 @@
       <div class="output-header">
         <div>
           <div class="output-label">Master class list rows</div>
-          <div class="output-hint">Tab-separated: Client / User / Term / Job &mdash; paste directly into the Google Sheet</div>
+          <div class="output-hint">Tab-separated: Client / User / Term / Job &mdash; paste directly into the Google Sheet. If you paste manually, mark Sequential classes with Y in the Sequential column.</div>
         </div>
         <button class="btn btn-sm" onclick="copyOut('masterOut')">Copy</button>
       </div>
@@ -331,7 +331,7 @@ var PORTAL_URL = 'https://christy-intellitext.github.io/Intellitext-Portal/';
 
 var rowCount = 0;
 var lastFolderLinks = {}; // course code -> Drive folder URL, populated by createClassFolders()
-var lastMasterRows = []; // {client, student, term, jobCode, code} for the most recent "Generate outputs" run
+var lastMasterRows = []; // {client, student, term, jobCode, code, sequential} for the most recent "Generate outputs" run
 var lastWiwEntries = []; // {wiwName, courseLine, jobCode, time, days} one per WIW shift line (multiple per course for teamed/sequential)
 
 var LOCATION_OPTIONS = [
@@ -627,7 +627,9 @@ function generate() {
     } else if (c.teamType === 'seq') {
       var n = c.parts || 2;
       var slices = c.time ? splitTime(c.time, n, offset) : [];
-      lastMasterRows.push({ client: client, student: student, term: term, jobCode: jobCode, code: c.code });
+      // One Master Class List row (and one token) for the whole class, marked
+      // Sequential so the portal asks "is class over and were you last?"
+      lastMasterRows.push({ client: client, student: student, term: term, jobCode: jobCode, code: c.code, sequential: true });
       for (var i=1; i<=n; i++) {
         var wiwName = base + buildSuffix('Sequential team ' + i + '/' + n, c.loc);
         var courseLine = courseOnly + buildSuffix('Sequential team ' + i + '/' + n, c.loc);
@@ -753,13 +755,24 @@ function writeMasterList() {
   fetch(FOLDER_API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'writeMasterRows', rows: rows })
+    // "sequential" lines up with "rows" (true/false per row). Sent separately
+    // so the row arrays themselves keep the same shape the backend expects.
+    body: JSON.stringify({
+      action: 'writeMasterRows',
+      rows: rows,
+      sequential: lastMasterRows.map(function(r) { return !!r.sequential; })
+    })
   })
   .then(function(r) { return r.json(); })
   .then(function(data) {
     if (data.error) { showError(data.error); setStatus(''); return; }
 
     setStatus(data.written + ' row' + (data.written !== 1 ? 's' : '') + ' added to Master Class List');
+    if (data.warning) {
+      var warnBox = document.getElementById('warningArea');
+      warnBox.innerHTML = '<div style="display:flex;align-items:flex-start;gap:8px;"><span style="font-size:16px;">⚠️</span><span>' + esc(data.warning) + '</span></div>';
+      warnBox.style.display = 'block';
+    }
 
     if (data.tokens && data.tokens.length) {
       var tokenByJobCode = {};
@@ -875,7 +888,7 @@ function cleanField(str) {
 </script>
 
 <div style="text-align:center; margin-top:32px; font-family:'DM Sans',sans-serif; font-size:11px; color:#8a9bb5; letter-spacing:0.03em;">
-  Authorized Use Only &mdash; Intellitext LLC 2026 &mdash; V 3.1
+  Authorized Use Only &mdash; Intellitext LLC 2026 &mdash; V 3.2
 </div>
 
 </body>
